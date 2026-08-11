@@ -1113,6 +1113,14 @@ ERCF_VVD_DUAL_EXTRUDER = ERCF_VVD.derive(
     ],
     description='ercf_vvd with each unit on its own extruder')
 
+# Prusa MMU3 - Type A, LinearIdlerSelector, 5 gates. Exercises the shift register
+# based stepper DIR/ENABLE pins (mmu_sr:N virtual pins), the TMC2130 SPI TMC
+# sections and the idler stepper with stallguard "touch" homing.
+PRUSA_MMU3 = Profile(
+    'prusa_mmu3',
+    syms={'MMU_TYPE_PRUSA_MMU3_3_0': True},
+    description='Prusa MMU3 - Type A, LinearIdlerSelector, 5 gates, SHR16 shift register')
+
 # Appended to bootstrap.PRINTER_STUB by tests using the profile above. The TMC section is not
 # optional - MmuExtruderWrapper raises without one for the extruder it is given.
 EXTRA_EXTRUDER_STUB = """
@@ -1303,7 +1311,7 @@ BOXTURTLE_MAX_GATES = BOXTURTLE.derive(
 # TD-1 profile with no scanner, which runs as a plain BoxTurtle.
 CONSOLE_PROFILES = (ERCF_VVD, ERCF_QUATTROBOX, BOXTURTLE2_ERCF, ERCF_MMU_CUTTER, BOXTURTLE, TRADRACK, TRADRACK_ENCODER, THREE_MS, CHAMELEON, HTLF, PICO_MMU, MMX, KMS, NIGHT_OWL, NIGHT_OWL_FAN, QIDI, QIDI_BLOBIFIER, QIDI_PLUS4,
                     QIDI_PLUS4_ENCODER_PER_GATE,
-                    QUATTROBOX_V2, EMU, EMU_EBB, EMU_EMB_C, ENCODER,
+                    QUATTROBOX_V2, EMU, EMU_EBB, EMU_EMB_C, ENCODER, PRUSA_MMU3,
                     NFC_SINGLE, NFC_PER_GATE, NFC_PER_GATE_SPARSE, NFC_NEIGHBOR_CHECK,
                     NFC_NEIGHBOR_EVICT, NFC_GATE_CLEAR,
                     NFC_PN5180, NFC_PN5180_PER_GATE, NFC_PN532, NFC_PN532_SW_I2C,

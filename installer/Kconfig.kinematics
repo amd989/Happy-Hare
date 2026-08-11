@@ -19,6 +19,7 @@ menu "MMU Kinematics and Speeds"
     source "Kconfig.gear_stepper"
     source "Kconfig.selector_stepper"
     source "Kconfig.selector_servo"
+    source "Kconfig.idler_stepper"
     source "Kconfig.speeds"
   endif
 endmenu
