@@ -139,8 +139,10 @@ config PARAM_$(prefix)_TMC_STALLGUARD_FIELD
 # Which option carries the diag pin. Chips with two DIAG outputs reject
 # diag_pin and take diag0_pin or diag1_pin; plug-in driver modules bring out
 # DIAG1. Those outputs are active low, so the pin usually needs "^!", not "^".
+# The Prusa MMU3 board wires DIAG0 instead.
 config PARAM_$(prefix)_TMC_DIAG_PIN_FIELD
   string
+  default "diag0_pin" if BOARD_TYPE_PRUSA_MMU3_1_0
   default "diag_pin"  if CHOICE_$(prefix)_TMC2209 || CHOICE_$(prefix)_TMC2226
   default "diag1_pin" if CHOICE_$(prefix)_TMC2130 || CHOICE_$(prefix)_TMC5160 || \
       CHOICE_$(prefix)_TMC2240_SPI || CHOICE_$(prefix)_TMC2240_UART
