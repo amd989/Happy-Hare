@@ -14,6 +14,8 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 
+from decimal import Decimal
+
 # Happy Hare imports
 from .mmu_base_command import *
 
@@ -92,6 +94,15 @@ def safe_target(mmu, requested, limits, max_z=None):
     return raw, overs
 
 
+def _coord(text, value):
+    """
+    The coordinate as it was given, unless that is in exponent notation, which Klipper would
+    misread: "G1 X5.6e-17" is taken as X5.6 E-17. The value is kept exactly because rounding
+    could push a move at the axis limit out of range
+    """
+    return "{:f}".format(Decimal(repr(value))) if 'e' in text.lower() else text
+
+
 class MmuSafeG1Command(BaseCommand):
 
     CMD = "_SAFE_G1"
@@ -134,7 +145,8 @@ class MmuSafeG1Command(BaseCommand):
             return
 
         gm = mmu.gcode_move
-        axes = ["%s%s" % (a, params[a]) for a in "XYZ" if a in params] # As requested
+        coords = {a: _coord(params[a], r) for a, r in zip("XYZ", requested) if r is not None}
+        axes = ["%s%s" % (a, c) for a, c in coords.items()] # As requested
         limits = live_limits(mmu)
         if limits:
             raw, overs = safe_target(mmu, requested, limits, max_z)
@@ -155,7 +167,7 @@ class MmuSafeG1Command(BaseCommand):
                 axes, adjusted = [], []
                 for i, a in enumerate("XYZ"):
                     if requested[i] is not None and raw[i] == requested[i] + base[i]:
-                        axes.append("%s%s" % (a, params[a]))
+                        axes.append("%s%s" % (a, coords[a]))
                     elif requested[i] is not None or raw[i] != gm.last_position[i]:
                         axes.append("%s%.6f" % (a, target[i]))
                         adjusted.append("%s%.2f" % (a, target[i]))
