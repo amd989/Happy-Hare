@@ -85,7 +85,7 @@ class TestFailedToolchange(ConfirmLoadedTestCase):
     def test_resume_without_loading_is_refused(self):
         self.fail_toolchange_to_empty_gate()
         self.gcode('RESUME')
-        self.assertTrue(self.loaded_check_failures(), self.hh.errors)
+        self.assertIn('no filament is loaded', self.mmu_issues()[0])
         self.assertTrue(self.mmu.is_mmu_paused(), 'print resumed with no filament loaded')
 
     def test_resume_after_loading_the_tool_continues(self):

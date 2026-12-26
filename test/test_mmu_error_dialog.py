@@ -268,7 +268,7 @@ class TestDialogLifecycle(ErrorDialogTestCase):
         self.gcode('RESUME')
         self.assertTrue(self.mmu.is_mmu_paused(), 'print resumed with no filament loaded')
         texts = self.texts(self.last_dialog(self.prompts_since(mark)))
-        self.assertTrue(any('Loaded check failed' in t for t in texts), texts)
+        self.assertTrue(any('no filament is loaded' in t for t in texts), texts)
 
     def test_error_while_dialog_is_open_keeps_the_original(self):
         self.start_print()

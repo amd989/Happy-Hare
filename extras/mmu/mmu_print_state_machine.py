@@ -40,6 +40,7 @@ class MmuPrintStateMachine:
         self.pause_hint = None
         self.print_state = "ready"
         self.resume_to_state = "ready"
+        self.resume_needs_filament = False # Print was using (or loading) filament when it paused
 
 
     def register_event_handlers(self):
@@ -168,6 +169,7 @@ class MmuPrintStateMachine:
             self.mmu._next_tool = TOOL_GATE_UNKNOWN # Discard any marker left by a failed toolchange outside a print
             self.mmu._residual_restore = None
             self.mmu._print_toolchange_done = False
+            self.resume_needs_filament = False
             self.paused_extruder_temp = None
             self.mmu._reset_job_statistics() # Reset job stats but leave persisted totals alone
             for unit in self.mmu.mmu_machine.units:

@@ -103,7 +103,7 @@ class MmuStepUnloadGateCommand(BaseCommand):
             with mmu.wrap_sync_gear_to_extruder():
                 mmu._unload_gate(extra_homing=None if full else homing_buffer)
         except MmuError as ee:
-            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_GATE: %s" % str(ee)))
+            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_GATE: %s" % str(ee)), unloading=True)
 
 
 class MmuStepLoadBowdenCommand(BaseCommand):
@@ -164,7 +164,7 @@ class MmuStepUnloadBowdenCommand(BaseCommand):
             with mmu.wrap_sync_gear_to_extruder():
                 _, mmu.step_unload_homing_buffer = mmu._unload_bowden(length, start_pos=start_pos)
         except MmuError as ee:
-            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_BOWDEN: %s" % str(ee)))
+            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_BOWDEN: %s" % str(ee)), unloading=True)
 
 
 class MmuStepHomeExtruderCommand(BaseCommand):
@@ -258,7 +258,7 @@ class MmuStepUnloadToolheadCommand(BaseCommand):
                 mmu.drive().set_filament_position(-park_pos)
                 _, mmu.step_unload_overshoot, _ = mmu._unload_extruder(extruder_only=extruder_only, cut_fragment=cut_fragment)
         except MmuError as ee:
-            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_TOOLHEAD: %s" % str(ee)))
+            mmu.handle_mmu_error(ee.with_message("_MMU_STEP_UNLOAD_TOOLHEAD: %s" % str(ee)), unloading=True)
 
 
 class MmuStepHomingMoveCommand(MoveMixin, BaseCommand):

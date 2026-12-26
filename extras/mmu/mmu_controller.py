@@ -2977,7 +2977,9 @@ class MmuController(MmuFilamentMovement):
     # reason may be an MmuError, whose hint (what to do next) is shown with it.
     # recover=False suppresses the sensor-based position guess but keeps the normal
     # pause/error handling. For callers whose failure left the position genuinely unknown.
-    def handle_mmu_error(self, reason, force_in_print=False, recover=True):
+    # unloading=True says the failed operation was removing the filament, so once the user has
+    # finished that by hand the print can resume without any.
+    def handle_mmu_error(self, reason, force_in_print=False, recover=True, unloading=False):
         hint = getattr(reason, 'hint', None)
         context = getattr(reason, 'context', None)
         reason = str(reason)
@@ -2986,6 +2988,7 @@ class MmuController(MmuFilamentMovement):
         run_pause_macro = run_error_macro = recover_pos = send_event = False
         if self.is_in_print(force_in_print):
             if not self.is_mmu_paused():
+                self._note_filament_on_pause(unloading=unloading) # Before recovery can change the position
                 self._disable_filament_monitoring() # Disable filament monitoring while in paused state
                 self._track_pause_start()
                 self.psm.resume_to_state = 'printing' if self.is_in_print() else 'ready'
@@ -3044,6 +3047,52 @@ class MmuController(MmuFilamentMovement):
             self.printer.send_event("mmu:mmu_paused") # Notify MMU paused event
 
 
+    def _note_filament_on_pause(self, unloading=False):
+        """
+        Remember if the print can't resume without filament: it was printing with it, or was
+        interrupted part way through a toolchange/load. Only ever sets the flag because a pause can
+        be followed by a second one (e.g. PAUSE, unload, MMU error). It is cleared by a successful
+        resume or a new print.
+        """
+        if self._next_tool != TOOL_GATE_UNKNOWN or (self.filament_pos == FILAMENT_POS_LOADED and not unloading):
+            self.psm.resume_needs_filament = True
+
+
+    def _check_filament_for_resume(self, force_in_print=False):
+        """
+        Raise MmuError if resuming would print without filament. Must be called before the wrapped
+        RESUME because that restarts the file.
+
+        Resuming unloaded is fine if the print paused with nothing loaded: before the first tool, or
+        because an unload failed (e.g. at the end of the print).
+        """
+        resuming_print = self.is_printing(force_in_print) or (
+            self.is_mmu_paused() and self.psm.resume_to_state == 'printing'
+        )
+        if not resuming_print:
+            return
+
+        if self.filament_pos == FILAMENT_POS_LOADED:
+            try:
+                self.sensor_manager.confirm_loaded()
+            except MmuError as ee:
+                raise MmuError(
+                    "Cannot resume. %s" % str(ee),
+                    hint="Reload the filament (or disable the sensor with MMU_SENSORS if it is faulty), then RESUME"
+                )
+
+        elif self.filament_pos == FILAMENT_POS_UNLOADED and self.psm.resume_needs_filament:
+            # Filament can be fed by hand in bypass so only believe a sensor
+            if self.gate_selected == TOOL_GATE_BYPASS:
+                if self.sensor_manager.check_for_runout():
+                    raise MmuError("Cannot resume because no filament is loaded", hint="Load filament into the extruder, then RESUME")
+                return
+
+            tool = self._next_tool if self._next_tool != TOOL_GATE_UNKNOWN else self.tool_selected
+            fix = "MMU_CHANGE_TOOL TOOL=%d" % tool if tool >= 0 else "MMU_CHANGE_TOOL"
+            raise MmuError("Cannot resume because no filament is loaded. Load it with %s" % fix, hint="Run %s, then RESUME" % fix)
+
+
     # Displays MMU error/pause as pop-up dialog and/or via console
     def _display_mmu_error(self, context=None):
         self._show_mmu_error_dialog("Print paused", self.psm.reason_for_pause, self.psm.pause_hint, context=context, unlock_first=True) # About to be paused and locked
@@ -3096,8 +3145,9 @@ class MmuController(MmuFilamentMovement):
             return
 
         if self.is_printing(force_in_print):
-            # Only where filament should reach the nozzle: a completed load, or an interrupted toolchange/load
-            if operation != 'unload' and (self.filament_pos == FILAMENT_POS_LOADED or self._next_tool != TOOL_GATE_UNKNOWN):
+            # Only where filament should reach the nozzle. Resuming with nothing loaded has already been
+            # refused, or accepted, by _check_filament_for_resume()
+            if operation != 'unload' and self.filament_pos == FILAMENT_POS_LOADED:
                 self.sensor_manager.confirm_loaded() # Can throw MmuError
                 if self._next_tool != TOOL_GATE_UNKNOWN:
                     self._print_toolchange_done = True # Pending toolchange is confirmed, later ones are the slicer's
@@ -5129,14 +5179,20 @@ class MmuWrapperResumeCommand(BaseCommand):
 
         force_in_print = bool(gcmd.get_int('FORCE_IN_PRINT', 0, minval=0, maxval=1)) # Mimic in-print
         try:
-            self.mmu._clear_mmu_error_dialog()
-            if self.mmu.is_mmu_paused_and_locked():
-                self.mmu._mmu_unlock()
-
             # Decide if we are ready to resume and give user opportunity to fix state first
             if self.mmu.sensor_manager.check_sensor(SENSOR_TOOLHEAD) is True and not self.mmu._fragment_covers_toolhead_sensor():
                 self.mmu.set_filament_pos_state(FILAMENT_POS_LOADED, silent=True)
                 self.mmu.log_always("Automatically set filament state to LOADED based on toolhead sensor")
+
+            # Clear first so that being refused shows why in a new dialog
+            self.mmu._clear_mmu_error_dialog()
+
+            # Before unlocking so that being refused keeps the pause timeouts and doesn't heat
+            self.mmu._check_filament_for_resume(force_in_print)
+
+            if self.mmu.is_mmu_paused_and_locked():
+                self.mmu._mmu_unlock()
+
             if self.mmu.filament_pos not in [FILAMENT_POS_UNLOADED, FILAMENT_POS_LOADED]:
                 raise MmuError(
                     "Cannot resume because filament position not indicated as fully loaded (or unloaded).\nEnsure filament is loaded/unloaded and run MMU_RECOVER LOADED=1 or MMU_RECOVER LOADED=0 or just MMU_RECOVER to reset state, then RESUME again",
@@ -5156,6 +5212,7 @@ class MmuWrapperResumeCommand(BaseCommand):
             except self.mmu.printer.command_error as ee:
                 # The print is already running again, so a failed restore move must pause it again
                 raise self.mmu.mmu_error_from(ee) from ee
+            self.mmu.psm.resume_needs_filament = False
         except MmuError as ee:
             self.mmu.handle_mmu_error(ee)
 
@@ -5175,6 +5232,8 @@ class MmuWrapperPauseCommand(BaseCommand):
         if self.mmu.is_enabled:
             self.mmu.psm.fix_started_state() # Get out of 'started' state
             self.mmu.log_debug("MMU PAUSE wrapper called")
+            if not self.mmu.is_paused():
+                self.mmu._note_filament_on_pause()
             self.mmu._save_toolhead_position_and_park("pause")
         self.mmu.wrap_gcode_command(" ".join(("__PAUSE", gcmd.get_raw_command_parameters())), exception=None)
 

@@ -952,6 +952,7 @@ The test files, grouped by what they're about:
 | `test_mmu_motion.py` | 56 | loading, parking, preloading filament |
 | `test_mmu_toolchange.py` | 30 | `MMU_CHANGE_TOOL`, load and unload end to end |
 | `test_mmu_confirm_loaded.py` | 20 | the in-print "loaded" sensor check after a toolchange or RESUME, and where it must not fire |
+| `test_mmu_resume_unloaded.py` | 32 | RESUME refused when the filament was unloaded during the pause, and the cases where resuming unloaded is fine |
 | `test_mmu_pressure_advance.py` | 7 | pressure advance zeroed and restored around tip forming and purging; the already-0 debug note |
 | `test_mmu_encoder.py` | 36 | gate homing by encoder motion instead of by switch |
 | `test_mmu_bowden_chunk.py` | 10 | opt-in chunked fast bowden move: a jam stops the load or unload within a chunk; off by default |
