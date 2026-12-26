@@ -26,10 +26,12 @@ import logging
 import unittest
 from unittest import mock
 
-from test.hh import session
+from test.hh import profiles, session
 
 logging.getLogger().setLevel(logging.CRITICAL)
 
+FILAMENT_POS_UNKNOWN = -1
+FILAMENT_POS_UNLOADED = 0
 FILAMENT_POS_LOADED = 10
 GATE_UNKNOWN = -1
 GATE_EMPTY = 0
@@ -658,6 +660,133 @@ class TestDuplicateSuppression(unittest.TestCase):
         self.mmu._runout = lambda **kwargs: runouts.append(kwargs)
         self.hh.run_gcode(RUNOUT_CMD % (tripped, 'unit0:mmu_shared_exit'))
         self.assertEqual(runouts, [], 'duplicate of an already-handled runout was re-processed')
+
+
+class TestRunoutWithNoFilamentToRunOut(unittest.TestCase):
+    """
+    MMU_END unloads and then marks the print complete, all as one line of the file. Monitoring is
+    armed again between the two, so a bounce of the (already empty) extruder sensor raises a runout
+    that is only delivered once MMU_END has finished. Seen on an MK3S + MMU3: the file stayed paused
+    between MMU_END and PRINT_END, so PRINT_END never turned the heaters off, and because the error
+    was raised outside of a print there was no real pause and RESUME refused to continue.
+
+    By the time the handler runs the pause has already been sent, so every path has to end in either
+    a resume or a real MMU pause.
+    """
+
+    SENSOR = 'extruder'
+
+    def setUp(self):
+        self.hh = session('boxturtle')
+        self.hh.boot()
+        self.assertEqual(self.hh.errors, [], 'bootup was not clean')
+        self.mmu = self.hh.mmu
+        self.sent = []
+        self.mmu.pause_resume.send_resume_command = lambda: self.sent.append('resume')
+        self.runouts = []
+        self.mmu._runout = lambda **kwargs: self.runouts.append(kwargs)
+        self.errors = []
+        self.mmu.handle_mmu_error = lambda reason, **kwargs: self.errors.append(reason)
+        self.mmu.sensor_manager.check_event_sensor = lambda name, gate=None: False
+        self.mmu._enable_filament_monitoring()
+        self.hh.settle(1.0)
+
+    def tearDown(self):
+        self.hh.close()
+
+    def deliver(self, print_state, filament_pos, sensor=SENSOR, printer_paused=False):
+        self.mmu.psm.print_state = print_state
+        self.mmu.filament_pos = filament_pos
+        self.mmu.pause_resume.is_paused = printer_paused
+        self.hh.run_gcode(RUNOUT_CMD % (self.hh.reactor.monotonic(), sensor))
+
+    def assertIgnored(self):
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.runouts, [])
+        self.assertEqual(self.sent, ['resume'], 'the file was left paused')
+
+    def test_extruder_bounce_after_the_end_of_print_unload_continues_the_file(self):
+        self.deliver('complete', FILAMENT_POS_UNLOADED)
+        self.assertIgnored()
+
+    def test_extruder_bounce_while_unloaded_mid_print_continues_the_file(self):
+        self.deliver('printing', FILAMENT_POS_UNLOADED)
+        self.assertIgnored()
+
+    def test_runout_delivered_after_the_print_completed_continues_the_file(self):
+        """MMU_END without the unload: filament is still loaded but nothing is left to print."""
+        self.deliver('complete', FILAMENT_POS_LOADED)
+        self.assertIgnored()
+
+    def test_shared_exit_runout_after_the_print_completed_does_not_start_endless_spool(self):
+        self.deliver('complete', FILAMENT_POS_UNLOADED, sensor='unit0:mmu_shared_exit')
+        self.assertIgnored()
+
+    def test_genuine_extruder_runout_still_pauses(self):
+        self.deliver('printing', FILAMENT_POS_LOADED)
+        self.assertEqual(len(self.errors), 1)
+        self.assertIn('runout occurred at extruder', self.errors[0])
+        self.assertEqual(self.sent, [])
+
+    def test_unknown_filament_position_still_pauses(self):
+        """Only a known-unloaded filament makes the event meaningless."""
+        self.deliver('printing', FILAMENT_POS_UNKNOWN)
+        self.assertEqual(len(self.errors), 1)
+        self.assertEqual(self.sent, [])
+
+    def test_genuine_shared_exit_runout_is_still_processed(self):
+        self.deliver('printing', FILAMENT_POS_LOADED, sensor='unit0:mmu_shared_exit')
+        self.assertEqual(len(self.runouts), 1)
+        self.assertEqual(self.sent, [])
+
+    def test_a_real_pause_is_never_resumed(self):
+        """A toolchange that unloaded and then failed has paused the print: it must stay paused."""
+        for print_state, paused in (('pause_locked', True), ('paused', True), ('complete', True)):
+            with self.subTest(print_state=print_state):
+                self.sent.clear()
+                self.deliver(print_state, FILAMENT_POS_UNLOADED, printer_paused=paused)
+                self.assertEqual(self.sent, [])
+
+
+class TestEndOfPrintSensorBounce(unittest.TestCase):
+    """The same stall end to end on an MMU3 with an extruder (IR) sensor, nothing about HH mocked."""
+
+    def test_file_continues_after_a_bounce_between_unload_and_print_end(self):
+        hh = session(profiles.PRUSA_MMU3.derive(
+            'prusa_mmu3_ir',
+            syms={'MMU_HAS_SENSOR_EXTRUDER': True, 'PIN_EXTRUDER_SENSOR': 'mcu:PA7'},
+            description='Prusa MMU3 with an extruder entry (IR) sensor'))
+        self.addCleanup(hh.close)
+        hh.boot()
+        mmu = hh.mmu
+        hh.filament()
+        hh.place_filament(0, position=TIP_AT_GATE)
+        hh.run_gcode('MMU_PRELOAD GATE=0')
+        hh.heat_extruder(220)
+        mmu.select_gate(0)
+        hh.run_gcode('MMU_LOAD')
+        hh.run_gcode('MMU_PRINT_START')
+        self.assertEqual(mmu.psm.print_state, 'printing')
+
+        # Klipper's send_pause_command() only stops the file. is_paused is set by the PAUSE
+        # gcode, which the harness fake does not distinguish
+        sent = []
+        mmu.pause_resume.send_pause_command = lambda: sent.append('pause')
+        mmu.pause_resume.send_resume_command = lambda: sent.append('resume')
+
+        hh.run_gcode('MMU_UNLOAD RESTORE=0')
+        self.assertEqual(mmu.filament_pos, FILAMENT_POS_UNLOADED)
+        self.assertTrue(mmu.filament_monitoring_enabled, 'not exercising anything: monitoring is off')
+        hh.settle(0.5)
+        tripped = hh.reactor.monotonic() # Handler now has to wait for MMU_END to finish
+        hh.settle(0.5)
+        hh.run_gcode('MMU_PRINT_END STATE=complete')
+        self.assertEqual(mmu.psm.print_state, 'complete')
+
+        hh.sensor('extruder').sensor.runout_helper._runout_event_handler(tripped, 'runout')
+
+        self.assertEqual(sent, ['pause', 'resume'])
+        self.assertEqual(hh.errors, [])
 
 
 class TestEventTimeIsReactorClock(unittest.TestCase):

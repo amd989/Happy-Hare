@@ -78,6 +78,12 @@ class MmuSensorRunoutCommand(BaseCommand):
         duplicate = eventtime < mmu.runout_last_handled_time
         suspended = mmu.runout_last_disable_time <= eventtime < mmu.runout_last_enable_time
 
+        # An event raised near the end of a print can be delivered after MMU_END has completed it.
+        # There is nothing left to print, but the rest of the file (heaters off) must still run.
+        # Never applies to a print that is really paused because that must wait for the user
+        print_paused = mmu.psm.is_paused()
+        print_complete = mmu.psm.print_state == "complete" and not print_paused
+
         try:
             with mmu.wrap_sync_gear_to_extruder():
 
@@ -115,6 +121,9 @@ class MmuSensorRunoutCommand(BaseCommand):
                         else:
                             mmu.log_debug(msg)
 
+                    elif print_complete:
+                        mmu.log_debug("Runout event on %s after print completed. Ignored" % raw_sensor)
+
                     # Real runout to process...
                     elif is_entry and gate == mmu.gate_selected:
                         if is_eject_gate:
@@ -130,6 +139,14 @@ class MmuSensorRunoutCommand(BaseCommand):
 
                     elif sensor.startswith(SENSOR_EXIT_PREFIX) and gate == mmu.gate_selected:
                         process_runout = True
+
+                    # Sensor bounced (e.g. extruder still moving after an unload)
+                    elif (
+                        sensor.startswith(SENSOR_EXTRUDER_ENTRY)
+                        and mmu.filament_pos == FILAMENT_POS_UNLOADED
+                        and not print_paused
+                    ):
+                        mmu.log_debug("Runout event on %s but filament is already unloaded. Ignored" % raw_sensor)
 
                     elif sensor.startswith(SENSOR_EXTRUDER_ENTRY):
                         raise MmuError(
