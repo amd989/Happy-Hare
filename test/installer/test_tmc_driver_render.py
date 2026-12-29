@@ -31,7 +31,7 @@ ACCEPTED = {
                 'spi_software_mosi_pin', 'spi_software_miso_pin',
                 'run_current', 'hold_current', 'interpolate',
                 'sense_resistor', 'stealthchop_threshold', 'diag1_pin',
-                'driver_SGT'},
+                'driver_SGT', 'diag0_pin', 'driver_FREEWHEEL'},
     # No hold_current and no stealthchop: spreadCycle only, idles via
     # idle_current_percent. No virtual endstop either, so no touch homing.
     'tmc2660': {'cs_pin', 'spi_bus', 'spi_software_sclk_pin',

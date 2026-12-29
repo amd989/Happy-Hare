@@ -1,5 +1,6 @@
 """TMC policy parsing and refresh behavior, including inherited gear options."""
 import os
+import re
 import tempfile
 import unittest
 
@@ -37,7 +38,10 @@ class TestTmcPolicies(unittest.TestCase):
         old.read_buf('[%s]\n%s%s' % (section, emitted, extra))
         new = ConfigBuilder()
         new.read_buf('[%s]\n%s' % (section, emitted))
-        old.update_builder(new, kconfig_keys=changes, managed_options=self.policies())
+        with cfg._chdir(cfg.REPO_ROOT):
+            managed, optional = build.template_policies('config/base/mmu_hardware.cfg')
+        old.update_builder(new, kconfig_keys=changes, managed_options=managed,
+                           optional_options=optional)
         return new
 
     def test_custom_registers_survive_but_managed_thresholds_do_not(self):
@@ -203,3 +207,17 @@ class TestTmcRefresh(_HardwareRefresh):
                     self.assertFalse(new.has_option(section, 'driver_SLOPE_CONTROL'))
                 else:
                     self.assertEqual(new.get(section, 'driver_SLOPE_CONTROL'), '2')
+
+
+class TestPrusaMmu3Refresh(_HardwareRefresh):
+    """The MMU3 is the one MMU whose template writes diag0_pin and driver_FREEWHEEL."""
+
+    def test_install_then_refresh_keeps_one_of_each_option(self):
+        installed = self.build('prusa_mmu3', {}, 'replace', [])
+        self.edit(installed, 'driver_FREEWHEEL         : 1', 'driver_FREEWHEEL         : 1\ndriver_TOFF: 4')
+        refreshed = self.build('prusa_mmu3', {}, 'refresh', [installed])
+        with open(refreshed) as f:
+            text = f.read()
+        self.assertEqual(len(re.findall(r'^diag0_pin\b', text, re.M)), 3)     # gear, selector, idler
+        self.assertEqual(len(re.findall(r'^driver_FREEWHEEL\b', text, re.M)), 1)
+        self.assertEqual(ConfigBuilder(refreshed).get('tmc2130 mmu_stepper unit0_gear', 'driver_TOFF'), '4')
