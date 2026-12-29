@@ -3145,9 +3145,10 @@ class MmuController(MmuFilamentMovement):
             return
 
         if self.is_printing(force_in_print):
-            # Only where filament should reach the nozzle. Resuming with nothing loaded has already been
-            # refused, or accepted, by _check_filament_for_resume()
-            if operation != 'unload' and self.filament_pos == FILAMENT_POS_LOADED:
+            # Only where filament should reach the nozzle: a completed load, or an interrupted toolchange/load.
+            # Not when RESUME was accepted with nothing loaded, see _check_filament_for_resume()
+            resumed_unloaded = operation == 'resume' and self.filament_pos == FILAMENT_POS_UNLOADED
+            if operation != 'unload' and not resumed_unloaded and (self.filament_pos == FILAMENT_POS_LOADED or self._next_tool != TOOL_GATE_UNKNOWN):
                 self.sensor_manager.confirm_loaded() # Can throw MmuError
                 if self._next_tool != TOOL_GATE_UNKNOWN:
                     self._print_toolchange_done = True # Pending toolchange is confirmed, later ones are the slicer's
