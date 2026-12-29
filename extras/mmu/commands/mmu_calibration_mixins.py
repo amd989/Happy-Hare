@@ -122,10 +122,13 @@ class CalibrationMixin:
                 msg += f"\n(encoder measured {(measured - mmu_unit.p.gate_parking_distance):.1f}mm)"
             mmu.log_always(msg)
 
-            # Retract filament out of the extruder gears (synced gear+extruder) before the
-            # fast gear-only bowden retract below - otherwise the idle extruder motor grips
-            # and stalls the filament right where _home_to_extruder() just parked it.
-            _, ext_unload_overshoot, _ = mmu._unload_extruder()
+            # Homing with the extruder turning feeds the filament into its gears. Retract it out
+            # of them (synced gear+extruder) before the fast gear-only bowden retract below,
+            # otherwise the idle extruder grips and stalls it. Homing with the gear alone only
+            # brings the filament up to the gears, so nothing there needs moving (or heating).
+            ext_unload_overshoot = 0.
+            if mmu_unit.p.extruder_homing_sync:
+                _, ext_unload_overshoot, _ = mmu._unload_extruder()
             mmu._unload_bowden(calibrated_length, ext_unload_overshoot) # Fast move
             mmu._unload_gate()
             return calibrated_length
