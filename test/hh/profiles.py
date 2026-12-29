@@ -1118,7 +1118,8 @@ ERCF_VVD_DUAL_EXTRUDER = ERCF_VVD.derive(
 # sections and the idler stepper with stallguard "touch" homing.
 PRUSA_MMU3 = Profile(
     'prusa_mmu3',
-    syms={'MMU_TYPE_PRUSA_MMU3_3_0': True},
+    syms={'MMU_TYPE_PRUSA_MMU3_3_0': True,
+          'PARAM_TOOLHEAD_DISPLAY_NAME': 'Prusa MK3S E3D V6'},
     description='Prusa MMU3 - Type A, LinearIdlerSelector, 5 gates, SHR16 shift register')
 
 # Appended to bootstrap.PRINTER_STUB by tests using the profile above. The TMC section is not

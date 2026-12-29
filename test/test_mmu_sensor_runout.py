@@ -687,7 +687,7 @@ class TestRunoutWithNoFilamentToRunOut(unittest.TestCase):
         self.mmu._runout = lambda **kwargs: self.runouts.append(kwargs)
         self.errors = []
         self.mmu.handle_mmu_error = lambda reason, **kwargs: self.errors.append(reason)
-        self.mmu.sensor_manager.check_event_sensor = lambda name, gate=None: False
+        self.mmu.sensor_manager.check_event_sensor = lambda name, gate=None, eventtime=None: False
         self.mmu._enable_filament_monitoring()
         self.hh.settle(1.0)
 
@@ -725,7 +725,7 @@ class TestRunoutWithNoFilamentToRunOut(unittest.TestCase):
     def test_genuine_extruder_runout_still_pauses(self):
         self.deliver('printing', FILAMENT_POS_LOADED)
         self.assertEqual(len(self.errors), 1)
-        self.assertIn('runout occurred at extruder', self.errors[0])
+        self.assertIn('runout occurred at the extruder entry', str(self.errors[0]))
         self.assertEqual(self.sent, [])
 
     def test_unknown_filament_position_still_pauses(self):

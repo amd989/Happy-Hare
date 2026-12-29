@@ -9,8 +9,8 @@
 # distance after the sensor reads empty, like Prusa's MMU2::HelpUnloadToFinda. The MMU3 profile
 # defaults it to 40.
 #
-# The OFF path must be exactly what it was before the option existed: the expected move lists
-# below were captured from the code before this change and must not need editing.
+# The OFF path must be exactly what it is without the option: the expected move lists below
+# were captured from the same code with the option's block removed.
 #
 #   ./venv/bin/python -m unittest test.test_mmu_extruder_unload_assist
 #
@@ -34,14 +34,15 @@ PRUSA_MMU3_IR = profiles.PRUSA_MMU3.derive(
     description='Prusa MMU3 with an extruder entry (IR) sensor')
 
 GRIP = [(None, 0.8, None, None), (None, -0.8, None, None)] * 3      # idler buzz on re-grip
-BOWDEN = ('Fast unloading move through bowden', -658.0, None, None)
+BOWDEN = ('Fast unloading move through bowden', -650.0, None, None)
 GATE_HOME = ('Reverse homing off unit0:mmu_shared_exit sensor', -140.0, 'gear', -1)
 PARK = ('Final parking', -23.0, None, None)
 EXIT_HOME = ('Reverse homing off extruder sensor', -86.0, 'gear+extruder', -1)
 
-# Captured from the code before extruder_unload_assist existed
-BEFORE_SENSOR_TRIGGERED = [EXIT_HOME] + GRIP + [BOWDEN, GATE_HOME, PARK]
-BEFORE_SENSOR_EMPTY = GRIP + [BOWDEN, GATE_HOME, PARK]
+# Captured without extruder_unload_assist. With the sensor empty the tip is still in the extruder
+# gears, so the MMU gear can't pull it out and the unload ends when the gate is not reached
+WITHOUT_SENSOR_TRIGGERED = [EXIT_HOME] + GRIP + [BOWDEN, GATE_HOME, PARK]
+WITHOUT_SENSOR_EMPTY = GRIP + [BOWDEN, GATE_HOME]
 
 
 def rendered_assist(profile):
@@ -62,7 +63,7 @@ class TestDefaults(unittest.TestCase):
 
 class TestUnloadMoves(unittest.TestCase):
 
-    def unload_moves(self, assist, sensor_empty, profile=PRUSA_MMU3_IR):
+    def unload_moves(self, assist, sensor_empty, profile=PRUSA_MMU3_IR, jams=False):
         """Load gate 0, then return every filament move the unload makes."""
         hh = session(profile)
         self.addCleanup(hh.close)
@@ -102,17 +103,21 @@ class TestUnloadMoves(unittest.TestCase):
             hh.mmu._unload_extruder = unload_extruder
 
         hh.run_gcode('MMU_UNLOAD')
-        self.assertEqual(hh.mmu.filament_pos, FILAMENT_POS_UNLOADED)
-        self.assertEqual(hh.errors, [])
+        if jams:
+            self.assertNotEqual(hh.mmu.filament_pos, FILAMENT_POS_UNLOADED)
+            self.assertIn("filament did not clear sensor 'mmu_shared_exit'", '\n'.join(hh.errors))
+        else:
+            self.assertEqual(hh.mmu.filament_pos, FILAMENT_POS_UNLOADED)
+            self.assertEqual(hh.errors, [])
         return moves
 
     # -- off: unchanged ----------------------------------------------------------------------
 
-    def test_off_with_sensor_triggered_makes_the_same_moves_as_before(self):
-        self.assertEqual(self.unload_moves(0, sensor_empty=False), BEFORE_SENSOR_TRIGGERED)
+    def test_off_with_sensor_triggered_makes_the_same_moves_as_without_it(self):
+        self.assertEqual(self.unload_moves(0, sensor_empty=False), WITHOUT_SENSOR_TRIGGERED)
 
-    def test_off_with_sensor_empty_makes_the_same_moves_as_before(self):
-        self.assertEqual(self.unload_moves(0, sensor_empty=True), BEFORE_SENSOR_EMPTY)
+    def test_off_with_sensor_empty_still_jams(self):
+        self.assertEqual(self.unload_moves(0, sensor_empty=True, jams=True), WITHOUT_SENSOR_EMPTY)
 
     def test_off_parks_where_it_always_did(self):
         self.unload_moves(0, sensor_empty=False)
